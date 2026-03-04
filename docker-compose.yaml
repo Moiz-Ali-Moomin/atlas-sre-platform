@@ -1,0 +1,71 @@
+# =============================================================================
+# ATLAS-SRE — Local Development Docker Compose
+# =============================================================================
+# Usage: docker compose up --build
+# =============================================================================
+
+services:
+  gateway:
+    build: ./services/gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - SERVICE_NAME=gateway
+      - AUTH_SERVICE_URL=http://auth:3001
+      - ORDERS_SERVICE_URL=http://orders:3002
+      - INVENTORY_SERVICE_URL=http://inventory:3003
+      - PAYMENTS_SERVICE_URL=http://payments:3004
+    depends_on:
+      - auth
+      - orders
+      - inventory
+      - payments
+    restart: unless-stopped
+
+  auth:
+    build: ./services/auth
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - SERVICE_NAME=auth
+      - JWT_SECRET=local-dev-secret
+    restart: unless-stopped
+
+  orders:
+    build: ./services/orders
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=development
+      - PORT=3002
+      - SERVICE_NAME=orders
+      - INVENTORY_SERVICE_URL=http://inventory:3003
+      - PAYMENTS_SERVICE_URL=http://payments:3004
+    depends_on:
+      - inventory
+      - payments
+    restart: unless-stopped
+
+  inventory:
+    build: ./services/inventory
+    ports:
+      - "3003:3003"
+    environment:
+      - NODE_ENV=development
+      - PORT=3003
+      - SERVICE_NAME=inventory
+    restart: unless-stopped
+
+  payments:
+    build: ./services/payments
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=development
+      - PORT=3004
+      - SERVICE_NAME=payments
+    restart: unless-stopped

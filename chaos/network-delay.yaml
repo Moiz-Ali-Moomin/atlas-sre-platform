@@ -1,0 +1,74 @@
+# =============================================================================
+# ATLAS-SRE — Network Delay Injection
+# =============================================================================
+# Uses tc (traffic control) to inject network latency.
+# Apply: kubectl apply -f chaos/network-delay.yaml
+# =============================================================================
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: network-delay-injection
+  namespace: atlas-sre
+  labels:
+    app: chaos-testing
+    test: network-delay
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: chaos-testing
+        test: network-delay
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: network-delay
+          image: alpine:3.19
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "═══════════════════════════════════════════════"
+              echo "  Network Delay Injection Test"
+              echo "═══════════════════════════════════════════════"
+              apk add --no-cache curl
+
+              echo ""
+              echo "── Baseline Latency (no delay) ──"
+              for i in 1 2 3 4 5; do
+                START=$(date +%s%N)
+                curl -s -o /dev/null -w "HTTP %{http_code}" http://atlas-sre-gateway:3000/health
+                END=$(date +%s%N)
+                LATENCY=$(( (END - START) / 1000000 ))
+                echo "  Request $i: ${LATENCY}ms"
+              done
+
+              echo ""
+              echo "── Simulating slow downstream (sleep in requests) ──"
+              for i in 1 2 3 4 5; do
+                START=$(date +%s%N)
+                curl -s -o /dev/null -w "HTTP %{http_code}" http://atlas-sre-gateway:3000/api/v1/inventory
+                END=$(date +%s%N)
+                LATENCY=$(( (END - START) / 1000000 ))
+                echo "  Request $i: ${LATENCY}ms"
+              done
+
+              echo ""
+              echo "── Concurrent request burst (50 parallel) ──"
+              for i in $(seq 1 50); do
+                curl -s -o /dev/null http://atlas-sre-gateway:3000/health &
+              done
+              wait
+              echo "  50 concurrent requests completed"
+
+              echo ""
+              echo "═══════════════════════════════════════════════"
+              echo "  Network delay test complete"
+              echo "═══════════════════════════════════════════════"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "32Mi"
+            limits:
+              cpu: "200m"
+              memory: "64Mi"

@@ -1,0 +1,148 @@
+# =============================================================================
+# ATLAS-SRE Prometheus Alert Rules
+# =============================================================================
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: atlas-sre-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+    app: kube-prometheus-stack
+spec:
+  groups:
+    # ─── High Latency Alerts ───────────────────────────────────────────
+    - name: atlas-sre.latency
+      rules:
+        - alert: HighP99Latency
+          expr: |
+            histogram_quantile(0.99,
+              sum(rate(http_request_duration_seconds_bucket{namespace="atlas-sre"}[5m])) by (le, service)
+            ) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High p99 latency on {{ $labels.service }}"
+            description: "Service {{ $labels.service }} has p99 latency of {{ $value | humanizeDuration }} (threshold: 500ms) for the last 5 minutes."
+            runbook_url: "https://wiki.atlas-sre.io/runbooks/high-latency"
+
+        - alert: CriticalP99Latency
+          expr: |
+            histogram_quantile(0.99,
+              sum(rate(http_request_duration_seconds_bucket{namespace="atlas-sre"}[5m])) by (le, service)
+            ) > 2.0
+          for: 3m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Critical p99 latency on {{ $labels.service }}"
+            description: "Service {{ $labels.service }} has p99 latency of {{ $value | humanizeDuration }} (threshold: 2s) for the last 3 minutes."
+
+    # ─── Pod Crash Alerts ──────────────────────────────────────────────
+    - name: atlas-sre.pod-health
+      rules:
+        - alert: PodCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="atlas-sre"}[15m]) > 3
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Pod {{ $labels.pod }} is crash-looping"
+            description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has restarted {{ $value }} times in the last 15 minutes."
+            runbook_url: "https://wiki.atlas-sre.io/runbooks/pod-crash-looping"
+
+        - alert: PodNotReady
+          expr: |
+            kube_pod_status_ready{namespace="atlas-sre", condition="true"} == 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Pod {{ $labels.pod }} is not ready"
+            description: "Pod {{ $labels.pod }} has been in a non-ready state for more than 5 minutes."
+
+        - alert: DeploymentReplicasMismatch
+          expr: |
+            kube_deployment_spec_replicas{namespace="atlas-sre"}
+            != kube_deployment_status_ready_replicas{namespace="atlas-sre"}
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Deployment {{ $labels.deployment }} replica mismatch"
+            description: "Deployment {{ $labels.deployment }} has {{ $value }} desired replicas but available replicas differ for more than 10 minutes."
+
+    # ─── CPU & Memory Alerts ──────────────────────────────────────────
+    - name: atlas-sre.resources
+      rules:
+        - alert: HighCPUUsage
+          expr: |
+            (
+              sum(rate(container_cpu_usage_seconds_total{namespace="atlas-sre", container!=""}[5m])) by (pod, container)
+              /
+              sum(kube_pod_container_resource_limits{namespace="atlas-sre", resource="cpu"}) by (pod, container)
+            ) * 100 > 80
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High CPU usage on {{ $labels.pod }}"
+            description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using {{ $value | humanize }}% of its CPU limit for the last 10 minutes."
+            runbook_url: "https://wiki.atlas-sre.io/runbooks/high-cpu"
+
+        - alert: CriticalCPUUsage
+          expr: |
+            (
+              sum(rate(container_cpu_usage_seconds_total{namespace="atlas-sre", container!=""}[5m])) by (pod, container)
+              /
+              sum(kube_pod_container_resource_limits{namespace="atlas-sre", resource="cpu"}) by (pod, container)
+            ) * 100 > 95
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Critical CPU usage on {{ $labels.pod }}"
+            description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using {{ $value | humanize }}% CPU — near throttling."
+
+        - alert: HighMemoryUsage
+          expr: |
+            (
+              container_memory_working_set_bytes{namespace="atlas-sre", container!=""}
+              /
+              kube_pod_container_resource_limits{namespace="atlas-sre", resource="memory"}
+            ) * 100 > 85
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High memory usage on {{ $labels.pod }}"
+            description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using {{ $value | humanize }}% of its memory limit."
+
+    # ─── Error Rate Alerts ─────────────────────────────────────────────
+    - name: atlas-sre.errors
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{namespace="atlas-sre", status_code=~"5.."}[5m])) by (service)
+              /
+              sum(rate(http_requests_total{namespace="atlas-sre"}[5m])) by (service)
+            ) * 100 > 5
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High error rate on {{ $labels.service }}"
+            description: "Service {{ $labels.service }} has an error rate of {{ $value | humanize }}% (threshold: 5%) for the last 5 minutes."

@@ -1,0 +1,86 @@
+{
+    "annotations": {
+        "list": []
+    },
+    "editable": true,
+    "graphTooltip": 1,
+    "panels": [
+        {
+            "title": "Firing Alerts Timeline",
+            "type": "timeseries",
+            "gridPos": {
+                "h": 8,
+                "w": 24,
+                "x": 0,
+                "y": 0
+            },
+            "targets": [
+                {
+                    "expr": "ALERTS{alertstate=\"firing\", namespace=\"atlas-sre\"}",
+                    "legendFormat": "{{ alertname }} - {{ pod }}"
+                }
+            ]
+        },
+        {
+            "title": "Alert Count by Severity",
+            "type": "piechart",
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 0,
+                "y": 8
+            },
+            "targets": [
+                {
+                    "expr": "count(ALERTS{alertstate=\"firing\", namespace=\"atlas-sre\"}) by (severity)",
+                    "legendFormat": "{{ severity }}"
+                }
+            ]
+        },
+        {
+            "title": "Pod Restart History",
+            "type": "timeseries",
+            "gridPos": {
+                "h": 8,
+                "w": 16,
+                "x": 8,
+                "y": 8
+            },
+            "targets": [
+                {
+                    "expr": "increase(kube_pod_container_status_restarts_total{namespace=\"atlas-sre\"}[5m])",
+                    "legendFormat": "{{ pod }}"
+                }
+            ]
+        },
+        {
+            "title": "Alert Summary",
+            "type": "table",
+            "gridPos": {
+                "h": 8,
+                "w": 24,
+                "x": 0,
+                "y": 16
+            },
+            "targets": [
+                {
+                    "expr": "ALERTS{alertstate=\"firing\", namespace=\"atlas-sre\"}",
+                    "format": "table",
+                    "instant": true
+                }
+            ]
+        }
+    ],
+    "schemaVersion": 39,
+    "tags": [
+        "atlas-sre",
+        "alerts"
+    ],
+    "time": {
+        "from": "now-6h",
+        "to": "now"
+    },
+    "title": "ATLAS-SRE Alerts Overview",
+    "uid": "atlas-sre-alerts",
+    "version": 1
+}

@@ -1,0 +1,79 @@
+# =============================================================================
+# ATLAS-SRE — CPU Stress Test Job
+# =============================================================================
+# Simulates CPU spike to test HPA scaling behavior.
+# Apply: kubectl apply -f chaos/cpu-stress.yaml
+# =============================================================================
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cpu-stress-test
+  namespace: atlas-sre
+  labels:
+    app: chaos-testing
+    test: cpu-stress
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: chaos-testing
+        test: cpu-stress
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: stress
+          image: progrium/stress:latest
+          command: ["stress"]
+          args:
+            - "--cpu"
+            - "4"
+            - "--timeout"
+            - "120s"
+            - "--verbose"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "128Mi"
+            limits:
+              cpu: "2000m"
+              memory: "256Mi"
+---
+# Also generate load against the gateway to trigger service-level HPA
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: load-generator
+  namespace: atlas-sre
+  labels:
+    app: chaos-testing
+    test: load-generator
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: chaos-testing
+        test: load-generator
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hey
+          image: williamyeh/hey:latest
+          command: ["hey"]
+          args:
+            - "-z"
+            - "120s"
+            - "-c"
+            - "50"
+            - "-q"
+            - "100"
+            - "http://atlas-sre-gateway:3000/health"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "128Mi"

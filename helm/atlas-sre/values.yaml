@@ -1,0 +1,195 @@
+# =============================================================================
+# ATLAS-SRE Global Values
+# =============================================================================
+
+global:
+  imageRegistry: ""  # Set to your ECR registry, e.g., 123456789.dkr.ecr.us-east-1.amazonaws.com
+  imageTag: "1.0.0"
+  imagePullPolicy: IfNotPresent
+  namespace: atlas-sre
+
+# =============================================================================
+# Gateway Service
+# =============================================================================
+gateway:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: atlas-sre/gateway
+    tag: ""  # defaults to global.imageTag
+  service:
+    port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: PORT
+      value: "3000"
+    - name: SERVICE_NAME
+      value: "gateway"
+    - name: AUTH_SERVICE_URL
+      value: "http://atlas-sre-auth:3001"
+    - name: ORDERS_SERVICE_URL
+      value: "http://atlas-sre-orders:3002"
+    - name: INVENTORY_SERVICE_URL
+      value: "http://atlas-sre-inventory:3003"
+    - name: PAYMENTS_SERVICE_URL
+      value: "http://atlas-sre-payments:3004"
+
+# =============================================================================
+# Auth Service
+# =============================================================================
+auth:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: atlas-sre/auth
+    tag: ""
+  service:
+    port: 3001
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: PORT
+      value: "3001"
+    - name: SERVICE_NAME
+      value: "auth"
+    - name: JWT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: atlas-sre-secrets
+          key: jwt-secret
+
+# =============================================================================
+# Orders Service
+# =============================================================================
+orders:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: atlas-sre/orders
+    tag: ""
+  service:
+    port: 3002
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: PORT
+      value: "3002"
+    - name: SERVICE_NAME
+      value: "orders"
+    - name: INVENTORY_SERVICE_URL
+      value: "http://atlas-sre-inventory:3003"
+    - name: PAYMENTS_SERVICE_URL
+      value: "http://atlas-sre-payments:3004"
+
+# =============================================================================
+# Inventory Service
+# =============================================================================
+inventory:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: atlas-sre/inventory
+    tag: ""
+  service:
+    port: 3003
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: PORT
+      value: "3003"
+    - name: SERVICE_NAME
+      value: "inventory"
+
+# =============================================================================
+# Payments Service
+# =============================================================================
+payments:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: atlas-sre/payments
+    tag: ""
+  service:
+    port: 3004
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  env:
+    - name: NODE_ENV
+      value: "production"
+    - name: PORT
+      value: "3004"
+    - name: SERVICE_NAME
+      value: "payments"
+
+# =============================================================================
+# Ingress
+# =============================================================================
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+  host: ""

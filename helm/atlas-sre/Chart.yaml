@@ -1,0 +1,23 @@
+apiVersion: v2
+name: atlas-sre
+description: ATLAS-SRE Platform — Production-grade microservices on EKS
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+dependencies:
+  - name: gateway
+    version: 1.0.0
+    condition: gateway.enabled
+  - name: auth
+    version: 1.0.0
+    condition: auth.enabled
+  - name: orders
+    version: 1.0.0
+    condition: orders.enabled
+  - name: inventory
+    version: 1.0.0
+    condition: inventory.enabled
+  - name: payments
+    version: 1.0.0
+    condition: payments.enabled

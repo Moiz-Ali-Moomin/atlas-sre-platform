@@ -1,0 +1,100 @@
+name: Deploy to EKS
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types: [completed]
+    branches: [main]
+
+env:
+  AWS_REGION: us-east-1
+  EKS_CLUSTER: atlas-sre-production
+  ECR_REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com
+  PROJECT_NAME: atlas-sre
+  NAMESPACE: atlas-sre
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to EKS
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: 'v3.14.0'
+
+      - name: Create Namespace
+        run: |
+          kubectl apply -f k8s/namespaces.yaml
+          kubectl apply -f k8s/network-policies.yaml
+
+      - name: Create Secrets
+        run: |
+          kubectl create secret generic atlas-sre-secrets \
+            --from-literal=jwt-secret=${{ secrets.JWT_SECRET }} \
+            --namespace ${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install ${{ env.PROJECT_NAME }} ./helm/atlas-sre \
+            --namespace ${{ env.NAMESPACE }} \
+            --set global.imageRegistry=${{ env.ECR_REGISTRY }} \
+            --set global.imageTag=${{ github.sha }} \
+            --wait \
+            --timeout 10m
+
+      - name: Verify Deployment
+        run: |
+          kubectl rollout status deployment/${{ env.PROJECT_NAME }}-gateway -n ${{ env.NAMESPACE }} --timeout=300s
+          kubectl rollout status deployment/${{ env.PROJECT_NAME }}-auth -n ${{ env.NAMESPACE }} --timeout=300s
+          kubectl rollout status deployment/${{ env.PROJECT_NAME }}-orders -n ${{ env.NAMESPACE }} --timeout=300s
+          kubectl rollout status deployment/${{ env.PROJECT_NAME }}-inventory -n ${{ env.NAMESPACE }} --timeout=300s
+          kubectl rollout status deployment/${{ env.PROJECT_NAME }}-payments -n ${{ env.NAMESPACE }} --timeout=300s
+
+      - name: Smoke Test
+        run: |
+          GATEWAY_URL=$(kubectl get ingress -n ${{ env.NAMESPACE }} -o jsonpath='{.items[0].status.loadBalancer.ingress[0].hostname}')
+          echo "Gateway URL: $GATEWAY_URL"
+
+          # Wait for ALB to be ready
+          sleep 30
+
+          # Health check
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://${GATEWAY_URL}/health" || echo "000")
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "❌ Health check failed with status: $HTTP_STATUS"
+            kubectl get pods -n ${{ env.NAMESPACE }}
+            kubectl logs -l app.kubernetes.io/name=gateway -n ${{ env.NAMESPACE }} --tail=50
+            exit 1
+          fi
+          echo "✅ Health check passed"
+
+      - name: Report Deployment
+        if: always()
+        run: |
+          echo "## Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "| Service | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|--------|" >> $GITHUB_STEP_SUMMARY
+          for svc in gateway auth orders inventory payments; do
+            STATUS=$(kubectl get deployment ${{ env.PROJECT_NAME }}-${svc} -n ${{ env.NAMESPACE }} -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "N/A")
+            DESIRED=$(kubectl get deployment ${{ env.PROJECT_NAME }}-${svc} -n ${{ env.NAMESPACE }} -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "N/A")
+            echo "| ${svc} | ${STATUS}/${DESIRED} ready |" >> $GITHUB_STEP_SUMMARY
+          done

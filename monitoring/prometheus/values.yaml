@@ -1,0 +1,142 @@
+# =============================================================================
+# kube-prometheus-stack Helm Values
+# =============================================================================
+# Install: helm install prometheus prometheus-community/kube-prometheus-stack \
+#          -n monitoring -f monitoring/prometheus/values.yaml
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    retentionSize: "10GB"
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+
+    serviceMonitorSelector:
+      matchLabels:
+        release: prometheus
+
+    serviceMonitorNamespaceSelector:
+      matchNames:
+        - atlas-sre
+        - monitoring
+
+    additionalScrapeConfigs:
+      - job_name: 'atlas-sre-pods'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - atlas-sre
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: replace
+            target_label: service
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+
+grafana:
+  enabled: true
+  adminPassword: "atlas-sre-admin"
+
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: 'atlas-sre'
+          orgId: 1
+          folder: 'ATLAS-SRE'
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/atlas-sre
+
+  dashboardsConfigMaps:
+    atlas-sre: "atlas-sre-dashboards"
+
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: monitoring
+
+  persistence:
+    enabled: true
+    size: 10Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      group_by: ['alertname', 'namespace', 'service']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: 'default'
+      routes:
+        - match:
+            severity: critical
+          receiver: 'critical'
+          repeat_interval: 1h
+    receivers:
+      - name: 'default'
+        # Configure webhook/Slack/PagerDuty here
+      - name: 'critical'
+        # Configure critical alert channel here
+
+# Node exporter for host metrics
+nodeExporter:
+  enabled: true
+
+# kube-state-metrics for K8s object metrics
+kubeStateMetrics:
+  enabled: true
