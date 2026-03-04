@@ -54,7 +54,7 @@ router.post('/api/v1/auth/register', async (req: Request, res: Response) => {
         const token = jwt.sign(
             { userId: user.id, email: user.email },
             config.jwtSecret,
-            { expiresIn: config.jwtExpiresIn }
+            { expiresIn: config.jwtExpiresIn as any }
         );
 
         res.status(201).json({
@@ -103,7 +103,7 @@ router.post('/api/v1/auth/login', async (req: Request, res: Response) => {
         const token = jwt.sign(
             { userId: user.id, email: user.email },
             config.jwtSecret,
-            { expiresIn: config.jwtExpiresIn }
+            { expiresIn: config.jwtExpiresIn as any }
         );
 
         res.status(200).json({
